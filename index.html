@@ -785,9 +785,43 @@
         let cachedChekiData = null;
 
         // ==========================================
+        // 宿題チェキ（「チェキ」を押すと新しい画面を開く）
+        //   SHUKUDAI_FOR … 'manager'：管理者だけ新しい画面 ／ 'all'：全員が新しい画面
+        // ==========================================
+        const SHUKUDAI_FOR = 'manager';
+        const SHUKUDAI_LIFF_ID = '2010239964-EcS4mHrw';
+        const SHUKUDAI_API = 'https://qkjaiktsmimtigcmmzvp.supabase.co/functions/v1/api';
+        let shukudaiCount = null;   // 新しい画面の「確認する＋書く」の件数
+
+        function useShukudai() {
+            return SHUKUDAI_FOR === 'all' || !!(castData && castData.isManager);
+        }
+
+        // 件数を取りに行く。取れなくても、ほかの画面には影響しない
+        async function loadShukudaiCount() {
+            try {
+                const res = await fetch(SHUKUDAI_API, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'castList', idToken: liff.getIDToken() })
+                });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const items = (await res.json()).items;
+                shukudaiCount = items.filter(i => i.canEdit && ['requested', 'approved', 'on_hold'].includes(i.status)).length;
+            } catch (e) {
+                shukudaiCount = '開く';
+            }
+            updateHomeSummary();
+        }
+
+        // ==========================================
         // タブ切り替え
         // ==========================================
         function switchTab(tab) {
+            if (tab === 'cheki' && useShukudai()) {
+                location.href = 'https://liff.line.me/' + SHUKUDAI_LIFF_ID;
+                return;
+            }
             document.querySelectorAll('.tab-page').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.tab-item').forEach(el => el.classList.remove('active'));
             document.getElementById(`page-${tab}`).classList.add('active');
@@ -840,6 +874,10 @@
                 // ① まずホームの骨格を即描画（名前・タブ・空サマリーがすぐ出る）
                 renderHome();
 
+                // 宿題チェキの画面の下のタブから戻ってきたときは、押されたタブを開く
+                const openTab = new URLSearchParams(location.search).get('tab');
+                if (['shift', 'base'].includes(openTab)) switchTab(openTab);
+
                 // ② getInitData に入っていたデータを各キャッシュへ配って描画（追加の往復なし）
                 distributeInitData(d);
 
@@ -876,7 +914,7 @@
             }
 
             // --- チェキ ---
-            if (d.chekis) {
+            if (d.chekis && !useShukudai()) {
                 cachedChekiData = d.chekis;
                 renderChekis(d.chekis);
             }
@@ -904,7 +942,8 @@
             // getInitData 側で個別にコケた項目があれば、対応する既存loaderで取り直す（保険）。
             if (!castData.isManager && !d.shifts && d.shiftsError) loadShiftData();
             if (!d.orders && d.ordersError) loadBaseOrders();
-            if (!d.chekis && d.chekisError) loadChekis();
+            if (useShukudai()) loadShukudaiCount();
+            else if (!d.chekis && d.chekisError) loadChekis();
             if (!d.notices && d.noticesError) loadNotices();
             if (!d.mtg && d.mtgError) loadMtgInfo();
 
@@ -980,12 +1019,12 @@
         </div>
         <div class="home-summary-card" onclick="switchTab('cheki')">
             <div class="home-summary-num" id="home-cheki-count" style="color:#2196f3;">-</div>
-            <div class="home-summary-label">対応中 宿題チェキ</div>
+            <div class="home-summary-label">${useShukudai() ? '未完成 宿題チェキ' : '対応中 宿題チェキ'}</div>
         </div>
     </div>
     <div id="mtg-area"></div>
     <div id="notices-area"></div>
-       <div class="footer">推し推せ AKIBA 業務アプリ v0.9</div>
+       <div class="footer">推し推せ AKIBA 業務アプリ v1.0</div>
 `;
 
             document.getElementById('home-content').innerHTML = html;
@@ -1008,9 +1047,9 @@
                     else { badge.style.display = 'none'; }
                 }
             }
-            // チェキ対応中件数
-            if (cachedChekiData) {
-                const activeCount = (cachedChekiData.active || []).length;
+            // チェキの件数（新しい画面を使う人は、そちらの件数）
+            const activeCount = useShukudai() ? shukudaiCount : (cachedChekiData ? (cachedChekiData.active || []).length : null);
+            if (activeCount !== null) {
                 const el = document.getElementById('home-cheki-count');
                 if (el) {
                     el.textContent = activeCount;
